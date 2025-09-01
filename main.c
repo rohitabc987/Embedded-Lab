@@ -12,7 +12,7 @@ int main(void) {
 
     while(1) {
         if((GPIO_PORTF_DATA_R & 0x01) == 0x00) // SW2 pressed
-            GPIO_PORTF_DATA_R = 0x02;          // Red LED ON
+            GPIO_PORTF_DATA_R = 0x04;          // Blue Led on
         else
             GPIO_PORTF_DATA_R = 0x00;          // LED OFF
     }
