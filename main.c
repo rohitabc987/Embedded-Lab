@@ -1,76 +1,67 @@
 #include <stdint.h>
 #include "tm4c123gh6pm.h"
 
-#define RED_LED     (1U << 1)
-#define BLUE_LED    (1U << 2)
-#define GREEN_LED   (1U << 3)
-
-#define SW1         (1U << 4)   // PF4
+#define RED_LED     (1U << 1)   // PF1
+#define BLUE_LED    (1U << 2)   // PF2
 #define SW2         (1U << 0)   // PF0
-#define BTN_MASK    (SW1 | SW2)
 
 #define SYST_CSR    (*((volatile uint32_t *)0xE000E010))
 #define SYST_RVR    (*((volatile uint32_t *)0xE000E014))
 #define SYST_CVR    (*((volatile uint32_t *)0xE000E018))
 
 #define SYST_ENABLE   (1U << 0)
-#define SYST_CLK_SRC  (1U << 2)
-#define SYST_INT_EN   (1U << 1)
+#define SYST_TICKINT  (1U << 1)
+#define SYST_CLKSRC   (1U << 2)
 
 int main(void)
 {
-    /* --- Enable GPIOF clock and unlock PF0 --- */
+    /* --- Enable clock for Port F --- */
     SYSCTL_RCGC2_R |= 0x20;
+    (void)SYSCTL_RCGC2_R;   // dummy read to allow clock to stabilize
+
+    /* --- Unlock PF0 --- */
     GPIO_PORTF_LOCK_R = 0x4C4F434B;
     GPIO_PORTF_CR_R = 0x1F;
 
-    /* --- Configure LED pins as output, switches as input --- */
-    GPIO_PORTF_DIR_R = 0x0E;       // PF1–PF3 outputs
-    GPIO_PORTF_DEN_R = 0x1F;       // Digital enable PF0–PF4
-    GPIO_PORTF_PUR_R = BTN_MASK;   // Pull-ups on SW1 & SW2
+    /* --- Configure PF1, PF2 as outputs; PF0 as input --- */
+    GPIO_PORTF_DIR_R = RED_LED | BLUE_LED; // PF1, PF2 outputs
+    GPIO_PORTF_DEN_R = RED_LED | BLUE_LED | SW2;
+    GPIO_PORTF_PUR_R = SW2;  // Pull-up for SW2
     GPIO_PORTF_DATA_R = 0x00;
 
-    /* --- Edge-triggered interrupt for both switches --- */
-    GPIO_PORTF_IM_R &= ~BTN_MASK;   // Mask
-    GPIO_PORTF_IS_R &= ~BTN_MASK;   // Edge
-    GPIO_PORTF_IBE_R &= ~BTN_MASK;  // Single edge
-    GPIO_PORTF_IEV_R &= ~BTN_MASK;  // Falling edge
-    GPIO_PORTF_ICR_R = BTN_MASK;    // Clear any latched flags
-    GPIO_PORTF_IM_R |= BTN_MASK;    // Unmask
+    /* --- Configure interrupt on PF0 (SW2) --- */
+    GPIO_PORTF_IS_R  &= ~SW2;   // edge-sensitive
+    GPIO_PORTF_IBE_R &= ~SW2;   // single edge
+    GPIO_PORTF_IEV_R &= ~SW2;   // falling edge
+    GPIO_PORTF_ICR_R  = SW2;    // clear any prior flag
+    GPIO_PORTF_IM_R  |= SW2;    // unmask
 
-    NVIC_EN0_R |= (1U << 30);       // Enable IRQ for GPIOF
-    NVIC_PRI7_R = 0xFF0FFFFF;       // Priority
+    NVIC_EN0_R |= (1U << 30);   // enable interrupt for Port F
 
     /* --- SysTick: 1s interval at 16 MHz --- */
-    SYST_RVR = 16000000;
-    SYST_CVR = 0;
-    SYST_CSR = SYST_ENABLE | SYST_CLK_SRC | SYST_INT_EN;
+    SYST_RVR = 16000000 - 1;     // reload for 1 second
+    SYST_CVR = 0;                // clear current
+    SYST_CSR = SYST_ENABLE | SYST_CLKSRC | SYST_TICKINT;
 
     while (1)
     {
-        /* main loop intentionally empty; all work is done by interrupts */
+        // main loop does nothing, work done in ISRs
     }
 }
 
-/* called every 1 second */
-void systick_handler(void)
+/* --- SysTick interrupt handler --- */
+void SysTick_Handler(void)
 {
-    GPIO_PORTF_DATA_R ^= GREEN_LED;
+    GPIO_PORTF_DATA_R ^= RED_LED;   // toggle RED every 1s
 }
 
-/* called on button press */
-void portf_handler(void)
+/* --- GPIO Port F interrupt handler --- */
+void GPIOF_Handler(void)
 {
     if (GPIO_PORTF_MIS_R & SW2)
     {
-        GPIO_PORTF_DATA_R ^= BLUE_LED;
-        GPIO_PORTF_ICR_R = SW2;
-    }
-
-    if (GPIO_PORTF_MIS_R & SW1)
-    {
-        GPIO_PORTF_DATA_R ^= RED_LED;
-        GPIO_PORTF_ICR_R = SW1;
+        GPIO_PORTF_DATA_R ^= BLUE_LED; // toggle BLUE when SW2 pressed
+        GPIO_PORTF_ICR_R = SW2;        // clear interrupt
     }
 }
 
